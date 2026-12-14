@@ -10,6 +10,7 @@
 - **Shared projects (simulated)** — add members by email (must be a registered Donezo user); members can see and work in the project, only the owner edits/deletes it.
 - **Tasks** — full CRUD, complete/reopen, priorities P1–P4 with colored flags, due date + time, multi-labels, assignee (must be a project member), description.
 - **Recurrence** — daily / weekly (optional weekday) / monthly / custom; completing a recurring task **advances server-side** and creates the next occurrence (monthly clamps Jan 31 → Feb 28).
+- **Reminders (simulated, in-app)** — up to 3 offsets per task (detail-panel presets or quick-add `remind 30m`); due reminders materialize as notifications on app open (idempotent, one per offset), listed in the bell panel with dismiss/snooze (+1h / tomorrow 9am) and read-on-open. Completing or rescheduling cancels pending reminders. No push/email delivery.
 - **Subtasks** — one nesting level, progress counts on the parent row, half karma points.
 - **Comments** — threaded discussion per task with author avatars.
 - **Views** — Inbox, Today (overdue + today), Upcoming (next 7 days grouped by day), project view grouped by section, label filter, priority filter (P1–P4), search (escaped regex, min 2 chars), Completed history with cursor pagination.
@@ -99,6 +100,9 @@ npm run smoke                  # BASE_URL=http://127.0.0.1:4011
 | POST | `/api/tasks/:id/complete` | owner | +karma; recurring → next occurrence (409 if done) |
 | POST | `/api/tasks/:id/reopen` | owner | Reopen completed (409 if open) |
 | POST | `/api/tasks/:id/reschedule` | owner | Move due date (creative) |
+| GET | `/api/notifications` | yes | Simulated reminders; materializes due ones, marks read on open |
+| POST | `/api/notifications/:id/dismiss` | yes | Dismiss a reminder notification |
+| POST | `/api/notifications/:id/snooze` | yes | Snooze a reminder (`1h` / `tomorrow9am`) |
 | GET/POST | `/api/tasks/:id/subtasks` | owner | One level only (400 deeper) |
 | GET/POST | `/api/tasks/:id/comments` | owner | Thread + create |
 | POST | `/api/parse` | yes | NL quick-add parse preview (creative) |
@@ -113,7 +117,7 @@ Errors: `400` validation · `401` unauthenticated · `403` visible-but-forbidden
 ## Simulation boundary
 
 - **Real**: auth (bcrypt + JWT), all CRUD, permissions/ownership hiding, recurrence advancement, karma/streak math, pagination, search safety, focus-session logging.
-- **Simulated**: project member invites (add by email of an existing user — no email is sent; labeled “simulated” in the UI), theme sync (stored preference, no cross-device push), the focus clock (client-side ticking; minutes are logged server-side on completion), realtime (event seam logs only; the client refetches after mutations).
+- **Simulated**: project member invites (add by email of an existing user — no email is sent; labeled “simulated” in the UI), theme sync (stored preference, no cross-device push), the focus clock (client-side ticking; minutes are logged server-side on completion), realtime (event seam logs only; the client refetches after mutations), task reminders (in-app notification records materialized on app open — no push/email/SMS delivery, no background worker).
 - **Not included**: file attachments, push notifications, real email delivery.
 
 ## Known limitations
