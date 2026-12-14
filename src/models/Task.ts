@@ -20,6 +20,8 @@ const taskSchema = new Schema(
     parentId: { type: Schema.Types.ObjectId, ref: "Task", default: null, index: true },
     priority: { type: Number, enum: [1, 2, 3, 4], default: 4 },
     dueAt: { type: Date, default: null, index: true },
+    // Simulated reminders (issue #1): minutes before dueAt, max 3 per task.
+    reminderOffsetsMinutes: { type: [Number], default: [] },
     recurrence: { type: recurrenceSchema, default: null },
     labelIds: { type: [{ type: Schema.Types.ObjectId, ref: "Label" }], default: [] },
     assigneeId: { type: Schema.Types.ObjectId, ref: "User", default: null },
