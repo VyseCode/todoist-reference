@@ -67,4 +67,6 @@ Fictional brand **Donezo**, inspired by Todoist. Every row is a contract: `Featu
 | 49 | Recurrence advancement | System | Complete recurring → next occurrence created, old completed | task-service | task list | monthly clamps day 31→28 | 0 |
 | 50 | Karma levels | System | 0/100/300/600/1000/1500 thresholds → Novice…Zen | lib/domain/karma | karma card | boundary tested | 1 |
 
+| 51 | Task dependencies (blocked-by) | User | Detail panel "Blocked by" picker → blocked chip in rows → complete returns 409 naming blockers (force with confirm) → last blocker completion surfaces "now unblocked" | Task.blockedByIds; POST /api/tasks/:id/complete {force} | detail panel + row chip | self/cycle/foreign ids rejected; delete pulls ids from dependents; reopen re-blocks | 1 |
+
 Deferred with reason: real email invites (simulated member add by email instead), push notifications (activity feed + polling seam only), file attachments (out of scope; comments are text-only).
