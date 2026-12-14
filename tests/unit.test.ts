@@ -6,6 +6,8 @@ import { computeStreak, karmaLevelFor, pointsForCompletion } from "../src/lib/do
 import { escapeRegex, sanitizeQuery } from "../src/lib/search";
 import { clampLimit, clampPage, decodeCursor, encodeCursor } from "../src/lib/pagination";
 import {
+  blockedByIdsSchema,
+  completeTaskSchema,
   createTaskSchema,
   loginSchema,
   registerSchema,
@@ -13,6 +15,13 @@ import {
   updateProjectSchema,
   updateTaskSchema,
 } from "../src/lib/domain/schemas";
+import {
+  dedupeIds,
+  incompleteBlockers,
+  isBlocked,
+  reaches,
+  wouldCreateCycle,
+} from "../src/lib/domain/dependencies";
 
 const NOW = new Date("2026-12-14T10:00:00"); // Monday
 
@@ -158,5 +167,64 @@ describe("zod schemas", () => {
     assert.equal(r.priority, 4);
     assert.equal(createTaskSchema.safeParse({ title: "Task", priority: 9 }).success, false);
     assert.equal(createTaskSchema.safeParse({ title: "  " }).success, false);
+  });
+
+  it("blockedByIds: unique ObjectIds, max 20 (issue #2)", () => {
+    const a = "64b64c2f4f1a2b3c4d5e6f70";
+    const b = "64b64c2f4f1a2b3c4d5e6f71";
+    assert.ok(blockedByIdsSchema.safeParse([a, b]).success);
+    assert.ok(blockedByIdsSchema.safeParse([]).success);
+    assert.equal(blockedByIdsSchema.safeParse([a, a]).success, false);
+    assert.equal(blockedByIdsSchema.safeParse(["nope"]).success, false);
+    assert.equal(blockedByIdsSchema.safeParse(Array.from({ length: 21 }, (_, i) => String(i).padStart(24, "0"))).success, false);
+    assert.ok(createTaskSchema.safeParse({ title: "T", blockedByIds: [a] }).success);
+    assert.ok(updateTaskSchema.safeParse({ blockedByIds: [] }).success);
+    assert.deepEqual(completeTaskSchema.parse({}), {});
+    assert.deepEqual(completeTaskSchema.parse({ force: true }), { force: true });
+    assert.equal(completeTaskSchema.safeParse({ force: "yes" }).success, false);
+  });
+});
+
+describe("dependencies domain (issue #2)", () => {
+  it("dedupes ids preserving order", () => {
+    assert.deepEqual(dedupeIds(["a", "b", "a", "c", "b"]), ["a", "b", "c"]);
+  });
+
+  it("incompleteBlockers / isBlocked reflect completion state", () => {
+    const blockers = [
+      { id: "1", title: "One", completed: true },
+      { id: "2", title: "Two", completed: false },
+    ];
+    assert.deepEqual(incompleteBlockers(blockers).map((b) => b.id), ["2"]);
+    assert.equal(isBlocked(blockers), true);
+    assert.equal(isBlocked([{ id: "1", title: "One", completed: true }]), false);
+    assert.equal(isBlocked([]), false);
+  });
+
+  it("reaches follows blockedBy edges transitively", () => {
+    const edges = new Map<string, string[]>([
+      ["a", ["b"]],
+      ["b", ["c"]],
+      ["c", []],
+    ]);
+    assert.equal(reaches(edges, "a", "c"), true);
+    assert.equal(reaches(edges, "a", "a"), true);
+    assert.equal(reaches(edges, "c", "a"), false);
+    assert.equal(reaches(edges, "missing", "a"), false);
+  });
+
+  it("wouldCreateCycle rejects self and indirect cycles, allows DAGs", () => {
+    // a blocked by b; b blocked by c
+    const edges = new Map<string, string[]>([
+      ["a", ["b"]],
+      ["b", ["c"]],
+      ["c", []],
+    ]);
+    assert.equal(wouldCreateCycle(edges, "a", ["a"]), true); // self
+    assert.equal(wouldCreateCycle(edges, "c", ["a"]), true); // c -> a -> b -> c
+    assert.equal(wouldCreateCycle(edges, "c", ["b"]), true); // c -> b -> c
+    assert.equal(wouldCreateCycle(edges, "a", ["c"]), false); // a -> c is fine (already transitive)
+    assert.equal(wouldCreateCycle(edges, "d", ["a"]), false); // new task blocked by a
+    assert.equal(wouldCreateCycle(edges, "a", []), false);
   });
 });

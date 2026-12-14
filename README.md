@@ -11,6 +11,7 @@
 - **Tasks** — full CRUD, complete/reopen, priorities P1–P4 with colored flags, due date + time, multi-labels, assignee (must be a project member), description.
 - **Recurrence** — daily / weekly (optional weekday) / monthly / custom; completing a recurring task **advances server-side** and creates the next occurrence (monthly clamps Jan 31 → Feb 28).
 - **Subtasks** — one nesting level, progress counts on the parent row, half karma points.
+- **Dependencies (blocked-by)** — a task can list same-owner blockers (detail-panel picker); blocked rows show a “Blocked” chip, completing a blocked task returns 409 naming the blockers (owner can force-complete), and finishing the last blocker surfaces a “now unblocked” hint. Self/cyclic/foreign references are rejected; deleting a blocker cleans up dependents.
 - **Comments** — threaded discussion per task with author avatars.
 - **Views** — Inbox, Today (overdue + today), Upcoming (next 7 days grouped by day), project view grouped by section, label filter, priority filter (P1–P4), search (escaped regex, min 2 chars), Completed history with cursor pagination.
 - **Karma** — points per completion (priority-scaled), levels Novice → Zen Master, day streaks with a grace day; sidebar karma card + settings stats.
@@ -96,7 +97,7 @@ npm run smoke                  # BASE_URL=http://127.0.0.1:4011
 | PATCH/DELETE | `/api/labels/:id` | yes | Update / delete (pulls from tasks) |
 | GET/POST | `/api/tasks` | yes | List with `view/projectId/labelId/priority/q/cursor/limit`; create |
 | GET/PATCH/DELETE | `/api/tasks/:id` | owner | Hydrated DTO; locked-field PATCH → 400 |
-| POST | `/api/tasks/:id/complete` | owner | +karma; recurring → next occurrence (409 if done) |
+| POST | `/api/tasks/:id/complete` | owner | +karma; recurring → next occurrence (409 if done or blocked — `{force:true}` overrides) |
 | POST | `/api/tasks/:id/reopen` | owner | Reopen completed (409 if open) |
 | POST | `/api/tasks/:id/reschedule` | owner | Move due date (creative) |
 | GET/POST | `/api/tasks/:id/subtasks` | owner | One level only (400 deeper) |

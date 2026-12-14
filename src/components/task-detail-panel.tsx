@@ -8,7 +8,7 @@ import { describeRecurrence } from "@/lib/domain/recurrence";
 import { cn } from "./ui/cn";
 import { Avatar, Button, IconButton, Skeleton } from "./ui/primitives";
 import {
-  CalendarIcon, CheckIcon, CloseIcon, CommentIcon, FlagIcon, PlayIcon, PlusIcon,
+  BlockedIcon, CalendarIcon, CheckIcon, CloseIcon, CommentIcon, FlagIcon, PlayIcon, PlusIcon,
   RepeatIcon, TagIcon, TrashIcon,
 } from "./icons";
 import { priorityColor } from "./task-row";
@@ -112,6 +112,13 @@ export function TaskDetailPanel({ boot, taskId, onClose, onChanged, toast, onErr
     const has = task.labelIds.includes(labelId);
     const next = has ? task.labelIds.filter((x) => x !== labelId) : [...task.labelIds, labelId];
     void patch({ labelIds: next });
+  };
+
+  const toggleBlocker = (blockerId: string) => {
+    if (!task) return;
+    const current = task.blockedByIds ?? [];
+    const next = current.includes(blockerId) ? current.filter((x) => x !== blockerId) : [...current, blockerId];
+    void patch({ blockedByIds: next }, next.length ? "Blocked-by updated" : "Dependencies cleared");
   };
 
   const addSubtask = async () => {
@@ -334,6 +341,53 @@ export function TaskDetailPanel({ boot, taskId, onClose, onChanged, toast, onErr
                 })}
                 {boot.labels.length === 0 ? <span className="text-xs text-text-muted">No labels yet — add one from the sidebar.</span> : null}
               </div>
+            </div>
+
+            <div>
+              <span className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-text-muted">
+                <BlockedIcon size={13} /> Blocked by
+              </span>
+              {task.blockers.length ? (
+                <ul className="mb-2 flex flex-col gap-1">
+                  {task.blockers.map((b) => (
+                    <li key={b.id} className="flex items-center gap-2 text-sm">
+                      <span className={cn("flex-1 truncate", b.completed ? "text-text-muted line-through" : "text-text-primary")}>{b.title}</span>
+                      <span className={cn("text-xs", b.completed ? "text-success" : "font-medium text-p2")}>{b.completed ? "done" : "waiting"}</span>
+                      <button
+                        onClick={() => toggleBlocker(b.id)}
+                        aria-label={`Remove blocker ${b.title}`}
+                        className="text-xs text-text-muted hover:text-danger"
+                      >
+                        Remove
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+              <select
+                id="task-blocker"
+                value=""
+                onChange={(e) => {
+                  if (e.target.value) toggleBlocker(e.target.value);
+                }}
+                aria-label="Add a blocking task"
+                className="h-9 w-full rounded-md border border-border-subtle bg-bg-input px-2 text-sm focus:border-accent focus:outline-none"
+              >
+                <option value="">Add a blocking task…</option>
+                {boot.dependencyTasks
+                  .filter((t) => t.id !== task.id && !(task.blockedByIds ?? []).includes(t.id))
+                  .map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.title}{t.completedAt ? " (done)" : ""}
+                    </option>
+                  ))}
+              </select>
+              {task.blockedIncompleteCount > 0 ? (
+                <p className="mt-1 text-xs text-text-muted">
+                  This task is blocked until {task.blockedIncompleteCount} blocker{task.blockedIncompleteCount === 1 ? "" : "s"} complete
+                  {task.blockedIncompleteCount === 1 ? "s" : ""}. Completing it anyway asks for confirmation.
+                </p>
+              ) : null}
             </div>
 
             <div>

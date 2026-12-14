@@ -111,6 +111,7 @@ async function main() {
     priority?: number;
     dueAt?: Date | null;
     recurrence?: { freq: string; interval: number; weekday?: number } | null;
+    blockedByKeys?: string[];
     labels?: string[];
     assigneeId?: mongoose.Types.ObjectId | null;
     completedDaysAgo?: number;
@@ -136,7 +137,7 @@ async function main() {
     { key: "t-up-4", title: "Finish onboarding doc for new hire", projectId: workId, sectionId: secTodo, priority: 2, dueAt: daysFromNow(3, 17), labels: ["work"], assigneeId: priyaId },
     { key: "t-up-5", title: "Weekly meal prep", projectId: homeId, sectionId: secChores, priority: 3, dueAt: daysFromNow(4, 10), recurrence: { freq: "weekly", interval: 1 }, labels: ["home", "health"] },
     { key: "t-up-6", title: "Read chapter 4 of 'Deep Work'", projectId: personalId, priority: 4, dueAt: daysFromNow(5, 20), labels: ["learning"] },
-    { key: "t-up-7", title: "Ship v1.2 release notes", projectId: workId, sectionId: secReview, priority: 1, dueAt: daysFromNow(6, 15), labels: ["work"] },
+    { key: "t-up-7", title: "Ship v1.2 release notes", projectId: workId, sectionId: secReview, priority: 1, dueAt: daysFromNow(6, 15), blockedByKeys: ["t-parent-launch"], labels: ["work"] },
     { key: "t-up-8", title: "Call mom for Sunday lunch plans", projectId: personalId, priority: 3, dueAt: daysFromNow(2, 19), labels: ["home"] },
     { key: "t-up-9", title: "Back up laptop photos", projectId: personalId, priority: 4, dueAt: daysFromNow(7, 11), labels: ["home"] },
     { key: "t-up-10", title: "Quarterly budget review with Priya", projectId: workId, sectionId: secTodo, priority: 2, dueAt: daysFromNow(8, 13), labels: ["work", "finance"], assigneeId: priyaId },
@@ -146,7 +147,7 @@ async function main() {
     { key: "t-inbox-3", title: "Sort the bookshelf", priority: 4, dueAt: daysFromNow(9, 10), labels: ["home"] },
     { key: "t-inbox-4", title: "Gift for Priya's housewarming", priority: 3, dueAt: daysFromNow(5, 18), labels: ["errands"] },
     // Recurring parents with subtasks
-    { key: "t-parent-launch", title: "Launch checklist — v1.2", description: "Everything needed before the public launch.", projectId: workId, sectionId: secTodo, priority: 1, dueAt: daysFromNow(6, 10), labels: ["work"] },
+    { key: "t-parent-launch", title: "Launch checklist — v1.2", description: "Everything needed before the public launch.", projectId: workId, sectionId: secTodo, priority: 1, dueAt: daysFromNow(6, 10), blockedByKeys: ["t-sub-1", "t-sub-2"], labels: ["work"] },
     { key: "t-sub-1", title: "Freeze feature branch", projectId: workId, priority: 2, parentKey: "t-parent-launch" },
     { key: "t-sub-2", title: "Write changelog", projectId: workId, priority: 3, parentKey: "t-parent-launch" },
     { key: "t-sub-3", title: "Smoke-test staging build", projectId: workId, priority: 2, parentKey: "t-parent-launch", completedDaysAgo: 0 },
@@ -182,6 +183,7 @@ async function main() {
       parentId,
       priority: t.priority ?? 4,
       dueAt: t.dueAt ?? (completedAt ? new Date(completedAt.getTime() - 86400000) : null),
+      blockedByIds: (t.blockedByKeys ?? []).map((k) => taskIdByKey.get(k)).filter(Boolean),
       recurrence: t.recurrence ?? null,
       labelIds: L(...(t.labels ?? [])),
       assigneeId: t.assigneeId ?? null,
@@ -189,6 +191,16 @@ async function main() {
       order: order++,
     });
     taskIdByKey.set(t.key, id);
+  }
+
+  // Blocked-by edges (issue #2) reference tasks seeded above; apply after the
+  // loop so forward references resolve, and update in place so re-seeding an
+  // existing world still converges (upsert above is create-only).
+  for (const t of tasks) {
+    if (!t.blockedByKeys?.length) continue;
+    const taskId = taskIdByKey.get(t.key);
+    const blockedByIds = t.blockedByKeys.map((k) => taskIdByKey.get(k)).filter(Boolean);
+    if (taskId) await Task.findByIdAndUpdate(taskId, { $set: { blockedByIds } });
   }
 
   // Comments on a few tasks

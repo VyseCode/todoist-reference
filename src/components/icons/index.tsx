@@ -131,3 +131,6 @@ export const UsersIcon = (p: IconProps) => (
 export const KeyboardIcon = (p: IconProps) => (
   <svg {...base(p)}><rect x="2" y="6" width="20" height="12" rx="2" /><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M6 14h.01M18 14h.01M9 14h6" /></svg>
 );
+export const BlockedIcon = (p: IconProps) => (
+  <svg {...base(p)}><circle cx="12" cy="12" r="9" /><path d="M5.5 5.5l13 13" /></svg>
+);

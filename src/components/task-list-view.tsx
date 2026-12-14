@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { api } from "@/lib/api-client";
+import { api, ApiClientError } from "@/lib/api-client";
 import type { BootstrapData, TaskDTO } from "@/lib/domain/types";
 import type { View } from "@/lib/domain/view";
 import { viewTitle } from "@/lib/domain/view";
@@ -106,20 +106,36 @@ export function TaskListView({ boot, view, onSelectTask, onChanged, toast, onErr
     }
   };
 
-  const complete = async (task: TaskDTO) => {
+  const complete = async (task: TaskDTO, force = false) => {
     try {
-      const result = await api.post<{ completed: TaskDTO; nextOccurrence: TaskDTO | null; pointsAwarded: number }>(
-        `/api/tasks/${task.id}/complete`,
-      );
+      const result = await api.post<{
+        completed: TaskDTO;
+        nextOccurrence: TaskDTO | null;
+        pointsAwarded: number;
+        forced?: boolean;
+        unblocked?: { id: string; title: string }[];
+      }>(`/api/tasks/${task.id}/complete`, force ? { force: true } : {});
       setTasks((t) => t.filter((x) => x.id !== task.id));
       if (result.nextOccurrence) {
         toast(`Completed (+${result.pointsAwarded} karma). Next occurrence scheduled.`);
         setTasks((t) => [result.nextOccurrence!, ...t]);
       } else {
-        toast(`Completed (+${result.pointsAwarded} karma)`);
+        toast(`Completed (+${result.pointsAwarded} karma)${result.forced ? " (forced past blockers)" : ""}`);
+      }
+      if (result.unblocked?.length) {
+        toast(`Now unblocked: ${result.unblocked.map((u) => u.title).join(", ")}`, "info");
       }
       onChanged();
     } catch (err) {
+      // Blocked tasks (issue #2): confirm, then force-complete on request.
+      if (err instanceof ApiClientError && err.status === 409 && /blocked by/i.test(err.message)) {
+        if (window.confirm(`${err.message}\n\nComplete anyway?`)) {
+          await complete(task, true);
+          return;
+        }
+        toast("Left blocked — complete the blocking task first.", "info");
+        return;
+      }
       onError(err, "Failed to complete task");
     }
   };
