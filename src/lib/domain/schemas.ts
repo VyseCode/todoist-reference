@@ -80,6 +80,12 @@ export const updateLabelSchema = z
   .strict()
   .refine((v) => Object.keys(v).length > 0, { message: "No fields to update" });
 
+/** Blocked-by dependency ids (issue #2): up to 20 unique task ids. */
+export const blockedByIdsSchema = z
+  .array(objectId)
+  .max(20)
+  .refine((v) => new Set(v).size === v.length, { message: "Blocked-by ids must be unique" });
+
 export const createTaskSchema = z
   .object({
     title: z.string().trim().min(1).max(500),
@@ -87,6 +93,7 @@ export const createTaskSchema = z
     projectId: objectId.nullable().optional(),
     sectionId: objectId.nullable().optional(),
     parentId: objectId.nullable().optional(),
+    blockedByIds: blockedByIdsSchema.optional(),
     priority: z.number().int().min(1).max(4).default(4),
     dueAt: z.string().datetime().nullable().optional(),
     recurrence: recurrenceSchema.nullable().optional(),
@@ -102,6 +109,7 @@ export const updateTaskSchema = z
     description: z.string().max(5000).optional(),
     projectId: objectId.nullable().optional(),
     sectionId: objectId.nullable().optional(),
+    blockedByIds: blockedByIdsSchema.optional(),
     priority: z.number().int().min(1).max(4).optional(),
     dueAt: z.string().datetime().nullable().optional(),
     recurrence: recurrenceSchema.nullable().optional(),
@@ -110,6 +118,12 @@ export const updateTaskSchema = z
   })
   .strict()
   .refine((v) => Object.keys(v).length > 0, { message: "No fields to update" });
+
+/** Force-complete a blocked task (issue #2). Empty body = normal complete. */
+export const completeTaskSchema = z
+  .object({ force: z.boolean().optional() })
+  .strict()
+  .default({});
 
 export const createCommentSchema = z
   .object({ body: z.string().trim().min(1).max(2000) })

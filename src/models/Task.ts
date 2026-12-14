@@ -18,6 +18,8 @@ const taskSchema = new Schema(
     projectId: { type: Schema.Types.ObjectId, ref: "Project", default: null, index: true },
     sectionId: { type: Schema.Types.ObjectId, ref: "Section", default: null },
     parentId: { type: Schema.Types.ObjectId, ref: "Task", default: null, index: true },
+    // Blocked-by dependencies (issue #2): same-owner tasks that must complete first.
+    blockedByIds: { type: [{ type: Schema.Types.ObjectId, ref: "Task" }], default: [] },
     priority: { type: Number, enum: [1, 2, 3, 4], default: 4 },
     dueAt: { type: Date, default: null, index: true },
     recurrence: { type: recurrenceSchema, default: null },

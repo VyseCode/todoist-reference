@@ -1,4 +1,7 @@
 import type { Recurrence } from "./recurrence";
+import type { BlockerRef } from "./dependencies";
+
+export type { BlockerRef };
 
 export interface PublicUser {
   id: string;
@@ -44,6 +47,13 @@ export interface TaskDTO {
   projectId: string | null;
   sectionId: string | null;
   parentId: string | null;
+  /** Blocked-by dependency ids (issue #2). */
+  blockedByIds: string[];
+  /** Hydrated blockers with completion state (issue #2). */
+  blockers: BlockerRef[];
+  blockedByCount: number;
+  /** Blockers not yet completed; >0 means this task is blocked. */
+  blockedIncompleteCount: number;
   priority: number;
   dueAt: string | null;
   recurrence: Recurrence | null;
@@ -74,4 +84,6 @@ export interface BootstrapData {
   sections: SectionDTO[];
   labels: LabelDTO[];
   members: { id: string; name: string; email: string; color: string }[];
+  /** Lightweight owner task list for the dependency picker (issue #2). */
+  dependencyTasks: { id: string; title: string; completedAt: string | null }[];
 }

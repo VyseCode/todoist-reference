@@ -12,6 +12,7 @@ import { publish } from "../events";
 import { escapeRegex, sanitizeQuery } from "../search";
 import { clampLimit, decodeCursor, encodeCursor } from "../pagination";
 import { advanceDate, type Recurrence } from "../domain/recurrence";
+import { dedupeIds, incompleteBlockers, wouldCreateCycle, type BlockerRef } from "../domain/dependencies";
 import { dayKey, pointsForCompletion } from "../domain/karma";
 import { getVisibleProject } from "./project-service";
 import { resolveLabelNames } from "./label-service";
@@ -25,6 +26,7 @@ type TaskLean = {
   projectId: Types.ObjectId | null;
   sectionId: Types.ObjectId | null;
   parentId: Types.ObjectId | null;
+  blockedByIds: Types.ObjectId[];
   priority: number;
   dueAt: Date | null;
   recurrence: Recurrence | null;
@@ -35,7 +37,7 @@ type TaskLean = {
   createdAt: Date;
 };
 
-const TASK_FIELDS = "title description ownerId projectId sectionId parentId priority dueAt recurrence labelIds assigneeId completedAt order createdAt";
+const TASK_FIELDS = "title description ownerId projectId sectionId parentId blockedByIds priority dueAt recurrence labelIds assigneeId completedAt order createdAt";
 
 function startOfDay(d: Date): Date {
   const x = new Date(d);
@@ -53,8 +55,9 @@ async function hydrate(tasks: TaskLean[]): Promise<TaskDTO[]> {
   const labelIds = [...new Set(tasks.flatMap((t) => t.labelIds.map(String)))];
   const assigneeIds = [...new Set(tasks.map((t) => t.assigneeId?.toString()).filter(Boolean) as string[])];
   const taskIds = tasks.map((t) => String(t._id));
+  const blockerIds = [...new Set(tasks.flatMap((t) => (t.blockedByIds ?? []).map(String)))];
 
-  const [labels, assignees, subtaskAgg, commentAgg] = await Promise.all([
+  const [labels, assignees, subtaskAgg, commentAgg, blockerRows] = await Promise.all([
     labelIds.length
       ? Label.find({ _id: { $in: labelIds } }).select("name color").lean<{ _id: Types.ObjectId; name: string; color: string }[]>()
       : Promise.resolve([] as { _id: Types.ObjectId; name: string; color: string }[]),
@@ -69,21 +72,33 @@ async function hydrate(tasks: TaskLean[]): Promise<TaskDTO[]> {
       { $match: { taskId: { $in: tasks.map((t) => t._id) } } },
       { $group: { _id: "$taskId", n: { $sum: 1 } } },
     ]),
+    blockerIds.length
+      ? Task.find({ _id: { $in: blockerIds } }).select("title completedAt").lean<{ _id: Types.ObjectId; title: string; completedAt: Date | null }[]>()
+      : Promise.resolve([] as { _id: Types.ObjectId; title: string; completedAt: Date | null }[]),
   ]);
 
   const labelMap = new Map(labels.map((l) => [String(l._id), { id: String(l._id), name: l.name, color: l.color } as LabelDTO]));
   const userMap = new Map(assignees.map((u) => [String(u._id), { id: String(u._id), name: u.name, color: u.color }]));
   const subMap = new Map(subtaskAgg.map((s: { _id: Types.ObjectId; total: number; done: number }) => [String(s._id), s]));
   const commentMap = new Map(commentAgg.map((c: { _id: Types.ObjectId; n: number }) => [String(c._id), c.n]));
+  const blockerMap = new Map<string, BlockerRef>(
+    blockerRows.map((b) => [String(b._id), { id: String(b._id), title: b.title, completed: Boolean(b.completedAt) }]),
+  );
   void taskIds;
 
-  return tasks.map((t) => ({
+  return tasks.map((t) => {
+    const blockers = (t.blockedByIds ?? []).map((id) => blockerMap.get(String(id))).filter((x): x is BlockerRef => Boolean(x));
+    return {
     id: String(t._id),
     title: t.title,
     description: t.description,
     projectId: t.projectId ? String(t.projectId) : null,
     sectionId: t.sectionId ? String(t.sectionId) : null,
     parentId: t.parentId ? String(t.parentId) : null,
+    blockedByIds: (t.blockedByIds ?? []).map(String),
+    blockers,
+    blockedByCount: blockers.length,
+    blockedIncompleteCount: incompleteBlockers(blockers).length,
     priority: t.priority,
     dueAt: t.dueAt ? new Date(t.dueAt).toISOString() : null,
     recurrence: t.recurrence ?? null,
@@ -96,7 +111,38 @@ async function hydrate(tasks: TaskLean[]): Promise<TaskDTO[]> {
     subtaskDone: subMap.get(String(t._id))?.done ?? 0,
     commentCount: commentMap.get(String(t._id)) ?? 0,
     createdAt: new Date(t.createdAt).toISOString(),
-  }));
+    };
+  });
+}
+
+/**
+ * Validate a proposed blockedBy set for `taskId` (issue #2): every blocker
+ * must exist and belong to the same owner; self-references and cycles are
+ * rejected. Returns the deduped ids to store.
+ */
+async function validateBlockedBy(userId: string, taskId: string | null, proposed: string[]): Promise<string[]> {
+  const ids = dedupeIds(proposed);
+  if (!ids.length) return [];
+  if (taskId && ids.includes(taskId)) throw badRequest("A task cannot be blocked by itself");
+  const blockers = await Task.find({ _id: { $in: ids } }).select("_id ownerId blockedByIds").lean<{ _id: Types.ObjectId; ownerId: Types.ObjectId; blockedByIds: Types.ObjectId[] }[]>();
+  if (blockers.length !== ids.length || blockers.some((b) => String(b.ownerId) !== userId)) {
+    throw badRequest("One or more blocking tasks do not exist");
+  }
+  if (taskId) {
+    const edges = new Map<string, string[]>(blockers.map((b) => [String(b._id), (b.blockedByIds ?? []).map(String)]));
+    // Include the task's current edges so reachability through it is accurate.
+    const current = await Task.findById(taskId).select("blockedByIds").lean<{ blockedByIds: Types.ObjectId[] } | null>();
+    if (current) edges.set(taskId, (current.blockedByIds ?? []).map(String));
+    if (wouldCreateCycle(edges, taskId, ids)) throw conflict("Blocked-by would create a dependency cycle");
+  }
+  return ids;
+}
+
+/** Lightweight owner task list for the dependency picker (issue #2). */
+export async function listDependencyTasks(userId: string): Promise<{ id: string; title: string; completedAt: string | null }[]> {
+  await connectDB();
+  const rows = await Task.find({ ownerId: userId }).select("title completedAt").sort({ completedAt: 1, title: 1 }).limit(200).lean<{ _id: Types.ObjectId; title: string; completedAt: Date | null }[]>();
+  return rows.map((r) => ({ id: String(r._id), title: r.title, completedAt: r.completedAt ? new Date(r.completedAt).toISOString() : null }));
 }
 
 export async function getOwnedTask(userId: string, taskId: string): Promise<TaskLean> {
@@ -119,6 +165,7 @@ export interface CreateTaskInput {
   projectId?: string | null;
   sectionId?: string | null;
   parentId?: string | null;
+  blockedByIds?: string[];
   priority?: number;
   dueAt?: string | null;
   recurrence?: Recurrence | null;
@@ -146,6 +193,7 @@ export async function createTask(userId: string, input: CreateTaskInput): Promis
     const owned = await Label.countDocuments({ _id: { $in: labelIds }, ownerId: userId });
     if (owned !== new Set(labelIds).size) throw badRequest("One or more labels do not exist");
   }
+  const blockedByIds = input.blockedByIds?.length ? await validateBlockedBy(userId, null, input.blockedByIds) : [];
   if (input.assigneeId) {
     const assignee = await User.findById(input.assigneeId).select("_id").lean();
     if (!assignee) throw badRequest("Assignee not found");
@@ -164,6 +212,7 @@ export async function createTask(userId: string, input: CreateTaskInput): Promis
     projectId: input.projectId ?? null,
     sectionId: input.sectionId ?? null,
     parentId: input.parentId ?? null,
+    blockedByIds,
     priority: input.priority ?? 4,
     dueAt: input.dueAt ? new Date(input.dueAt) : null,
     recurrence: input.recurrence ?? null,
@@ -181,6 +230,7 @@ export interface UpdateTaskInput {
   description?: string;
   projectId?: string | null;
   sectionId?: string | null;
+  blockedByIds?: string[];
   priority?: number;
   dueAt?: string | null;
   recurrence?: Recurrence | null;
@@ -219,6 +269,7 @@ export async function updateTask(userId: string, taskId: string, patch: UpdateTa
     $set.labelIds = patch.labelIds;
   }
   if (patch.assigneeId !== undefined) $set.assigneeId = patch.assigneeId;
+  if (patch.blockedByIds !== undefined) $set.blockedByIds = await validateBlockedBy(userId, taskId, patch.blockedByIds);
 
   const updated = await Task.findByIdAndUpdate(taskId, { $set }, { new: true }).select(TASK_FIELDS).lean<TaskLean>();
   publish({ type: "task.updated", entity: "task", entityId: taskId, actorId: userId, occurredAt: new Date().toISOString() });
@@ -232,6 +283,8 @@ export async function deleteTask(userId: string, taskId: string): Promise<void> 
   const children = await Task.find({ parentId: taskId }).select("_id").lean<{ _id: Types.ObjectId }[]>();
   const ids = [taskId, ...children.map((c) => String(c._id))];
   await Comment.deleteMany({ taskId: { $in: ids } });
+  // No dangling dependency ids: pull deleted tasks from dependents (issue #2).
+  await Task.updateMany({ ownerId: userId, blockedByIds: { $in: ids } }, { $pull: { blockedByIds: { $in: ids } } });
   await Task.deleteMany({ _id: { $in: ids } });
   publish({ type: "task.deleted", entity: "task", entityId: taskId, actorId: userId, occurredAt: new Date().toISOString() });
 }
@@ -240,12 +293,32 @@ export interface CompleteResult {
   completed: TaskDTO;
   nextOccurrence: TaskDTO | null;
   pointsAwarded: number;
+  /** True when the task was completed despite incomplete blockers (issue #2). */
+  forced: boolean;
+  /** Dependents that became unblocked by this completion (issue #2). */
+  unblocked: { id: string; title: string }[];
 }
 
-export async function completeTask(userId: string, taskId: string): Promise<CompleteResult> {
+export async function completeTask(userId: string, taskId: string, opts: { force?: boolean } = {}): Promise<CompleteResult> {
   const task = await getOwnedTask(userId, taskId);
   if (task.completedAt) throw conflict("Task is already completed");
   await connectDB();
+
+  // Blocked check (issue #2): refuse unless the owner forces it.
+  let forced = false;
+  if ((task.blockedByIds ?? []).length) {
+    const blockerRows = await Task.find({ _id: { $in: task.blockedByIds } }).select("title completedAt").lean<{ _id: Types.ObjectId; title: string; completedAt: Date | null }[]>();
+    const incomplete = blockerRows.filter((b) => !b.completedAt);
+    if (incomplete.length) {
+      if (!opts.force) {
+        throw conflict(
+          `Blocked by: ${incomplete.map((b) => b.title).join(", ")}`,
+          { blockedBy: incomplete.map((b) => ({ id: String(b._id), title: b.title })) },
+        );
+      }
+      forced = true;
+    }
+  }
   const now = new Date();
   const updated = await Task.findByIdAndUpdate(taskId, { $set: { completedAt: now } }, { new: true }).select(TASK_FIELDS).lean<TaskLean>();
 
@@ -274,9 +347,23 @@ export async function completeTask(userId: string, taskId: string): Promise<Comp
     nextOccurrence = dto;
   }
 
-  publish({ type: "task.completed", entity: "task", entityId: taskId, actorId: userId, occurredAt: now.toISOString(), payload: { points } });
+  // Dependents whose last incomplete blocker just completed (issue #2).
+  const dependentRows = await Task.find({ ownerId: userId, blockedByIds: taskId, completedAt: null })
+    .select("_id title blockedByIds")
+    .lean<{ _id: Types.ObjectId; title: string; blockedByIds: Types.ObjectId[] }[]>();
+  const unblocked: { id: string; title: string }[] = [];
+  if (dependentRows.length) {
+    const allBlockerIds = [...new Set(dependentRows.flatMap((d) => (d.blockedByIds ?? []).map(String)))];
+    const states = await Task.find({ _id: { $in: allBlockerIds } }).select("completedAt").lean<{ _id: Types.ObjectId; completedAt: Date | null }[]>();
+    const doneIds = new Set(states.filter((s) => s.completedAt).map((s) => String(s._id)));
+    for (const d of dependentRows) {
+      if ((d.blockedByIds ?? []).every((b) => doneIds.has(String(b)))) unblocked.push({ id: String(d._id), title: d.title });
+    }
+  }
+
+  publish({ type: "task.completed", entity: "task", entityId: taskId, actorId: userId, occurredAt: now.toISOString(), payload: { points, forced } });
   const [dto] = await hydrate([updated!]);
-  return { completed: dto, nextOccurrence, pointsAwarded: points };
+  return { completed: dto, nextOccurrence, pointsAwarded: points, forced, unblocked };
 }
 
 export async function reopenTask(userId: string, taskId: string): Promise<TaskDTO> {

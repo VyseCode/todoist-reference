@@ -18,7 +18,7 @@ export const unauthorized = (msg = "Authentication required") =>
   new ApiError(401, "UNAUTHORIZED", msg);
 export const forbidden = (msg = "Forbidden") => new ApiError(403, "FORBIDDEN", msg);
 export const notFound = (msg = "Not found") => new ApiError(404, "NOT_FOUND", msg);
-export const conflict = (msg = "Conflict") => new ApiError(409, "CONFLICT", msg);
+export const conflict = (msg = "Conflict", details?: unknown) => new ApiError(409, "CONFLICT", msg, details);
 
 export function errorResponse(err: unknown): NextResponse {
   if (err instanceof ApiError) {
