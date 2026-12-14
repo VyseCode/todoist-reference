@@ -90,11 +90,15 @@ export async function materializeDueReminders(userId: string, now = new Date()):
   return created;
 }
 
-/** Cancel pending (unread/snoozed) reminders for a task — on complete/reschedule/delete. */
+/**
+ * Cancel pending reminders for a task — on complete/reschedule/delete.
+ * Covers unread, snoozed AND read rows: a reminder the user already saw
+ * must not linger in the panel once its task completes or moves.
+ */
 export async function cancelPendingReminders(userId: string, taskId: string): Promise<void> {
   await connectDB();
   await Notification.updateMany(
-    { userId, taskId, status: { $in: ["unread", "snoozed"] } },
+    { userId, taskId, status: { $in: ["unread", "read", "snoozed"] } },
     { $set: { status: "dismissed", dismissedAt: new Date() } },
   );
 }
