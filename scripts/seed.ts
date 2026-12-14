@@ -193,6 +193,16 @@ async function main() {
     taskIdByKey.set(t.key, id);
   }
 
+  // Blocked-by edges (issue #2) reference tasks seeded above; apply after the
+  // loop so forward references resolve, and update in place so re-seeding an
+  // existing world still converges (upsert above is create-only).
+  for (const t of tasks) {
+    if (!t.blockedByKeys?.length) continue;
+    const taskId = taskIdByKey.get(t.key);
+    const blockedByIds = t.blockedByKeys.map((k) => taskIdByKey.get(k)).filter(Boolean);
+    if (taskId) await Task.findByIdAndUpdate(taskId, { $set: { blockedByIds } });
+  }
+
   // Comments on a few tasks
   const commentDefs: [string, string, mongoose.Types.ObjectId, string][] = [
     ["c-1", "t-today-1", samId, "Draft is in the shared doc — left comments on the pricing section."],
