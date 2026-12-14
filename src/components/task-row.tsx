@@ -4,7 +4,7 @@ import type { TaskDTO } from "@/lib/domain/types";
 import { describeRecurrence } from "@/lib/domain/recurrence";
 import { cn } from "./ui/cn";
 import { Avatar } from "./ui/primitives";
-import { CalendarIcon, CheckIcon, CommentIcon, FlagIcon, RepeatIcon } from "./icons";
+import { BlockedIcon, CalendarIcon, CheckIcon, CommentIcon, FlagIcon, RepeatIcon } from "./icons";
 
 export function priorityColor(p: number): string {
   return `var(--p${p})`;
@@ -72,6 +72,14 @@ export function TaskRow({ task, onComplete, onReopen, onOpen, compact }: Props) 
           {task.recurrence ? (
             <span className="inline-flex items-center gap-1 text-text-muted">
               <RepeatIcon size={12} /> {describeRecurrence(task.recurrence)}
+            </span>
+          ) : null}
+          {!completed && task.blockedIncompleteCount > 0 ? (
+            <span
+              className="inline-flex items-center gap-1 font-medium text-p2"
+              aria-label={`Blocked by ${task.blockedIncompleteCount} incomplete task${task.blockedIncompleteCount === 1 ? "" : "s"}`}
+            >
+              <BlockedIcon size={12} /> Blocked · {task.blockedIncompleteCount} waiting
             </span>
           ) : null}
           {task.labels.map((l) => (
