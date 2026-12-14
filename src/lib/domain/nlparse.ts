@@ -6,6 +6,8 @@ export interface ParsedQuickAdd {
   dueAt: string | null; // ISO
   recurrence: Recurrence | null;
   labels: string[]; // names without @
+  /** Simulated reminder offsets in minutes before due (issue #1). */
+  reminderOffsetsMinutes: number[];
   tokens: { kind: string; text: string }[];
 }
 
@@ -36,7 +38,8 @@ function parseTimeToken(text: string): { hour: number; minute: number } | null {
  * Natural-language quick-add parser (creative enhancement).
  * Understands: p1..p4 / !1..!4, @label, #project-ish tags kept as labels,
  * "today|tomorrow|tonight|next week|in N days", weekday names,
- * "every day|week|month|Monday|2 weeks", times "9am", "at 17:30".
+ * "every day|week|month|Monday|2 weeks", times "9am", "at 17:30",
+ * reminders "remind 30m|1h|1d" / "remind me 30 minutes before" (issue #1).
  * Unrecognized text stays in the title.
  */
 export function parseQuickAdd(input: string, now = new Date()): ParsedQuickAdd {
@@ -46,6 +49,7 @@ export function parseQuickAdd(input: string, now = new Date()): ParsedQuickAdd {
   let dueAt: Date | null = null;
   let recurrence: Recurrence | null = null;
   const labels: string[] = [];
+  const reminderOffsetsMinutes: number[] = [];
 
   // Priority: p1..p4 or !1..!4
   const pm = text.match(/\s(?:p|!)([1-4])\b/i);
@@ -131,6 +135,20 @@ export function parseQuickAdd(input: string, now = new Date()): ParsedQuickAdd {
     }
   }
 
+  // Reminders (issue #1): "remind 30m", "remind me in 1h", "remind 1 day before".
+  // Runs last so the time parser cannot swallow the offset as a clock time.
+  const remindRe = /\bremind(?:\s+me)?(?:\s+in)?\s+(\d+)\s*(m|min|mins|minute|minutes|h|hr|hrs|hour|hours|d|day|days)\b(?:\s+before)?/gi;
+  for (const m of [...text.matchAll(remindRe)]) {
+    const value = Number.parseInt(m[1], 10);
+    const unit = m[2].toLowerCase();
+    const minutes = unit.startsWith("d") ? value * 1440 : unit.startsWith("h") ? value * 60 : value;
+    if (minutes >= 0 && minutes <= 10080 && reminderOffsetsMinutes.length < 3 && !reminderOffsetsMinutes.includes(minutes)) {
+      reminderOffsetsMinutes.push(minutes);
+      tokens.push({ kind: "reminder", text: m[0].trim() });
+      text = text.replace(m[0], " ");
+    }
+  }
+
   const title = text.replace(/\s+/g, " ").trim();
   return {
     title: title || input.trim(),
@@ -138,6 +156,7 @@ export function parseQuickAdd(input: string, now = new Date()): ParsedQuickAdd {
     dueAt: dueAt ? dueAt.toISOString() : null,
     recurrence,
     labels,
+    reminderOffsetsMinutes: [...reminderOffsetsMinutes].sort((a, b) => b - a),
     tokens,
   };
 }

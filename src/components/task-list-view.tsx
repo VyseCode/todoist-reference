@@ -141,6 +141,7 @@ export function TaskListView({ boot, view, onSelectTask, onChanged, toast, onErr
         title: parsed.title || raw,
         priority: parsed.priority,
         dueAt: parsed.dueAt,
+        reminderOffsetsMinutes: parsed.reminderOffsetsMinutes,
         recurrence: parsed.recurrence,
         labelNames: parsed.labels,
         projectId: view.kind === "project" ? view.id : null,

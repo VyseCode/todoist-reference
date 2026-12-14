@@ -6,7 +6,7 @@ import type { ParsedQuickAdd } from "@/lib/domain/nlparse";
 import { describeRecurrence } from "@/lib/domain/recurrence";
 import { cn } from "./ui/cn";
 import { Badge } from "./ui/primitives";
-import { CalendarIcon, FlagIcon, PlusIcon, RepeatIcon, SparkleIcon, TagIcon } from "./icons";
+import { BellIcon, CalendarIcon, FlagIcon, PlusIcon, RepeatIcon, SparkleIcon, TagIcon } from "./icons";
 import { priorityColor } from "./task-row";
 
 interface Props {
@@ -115,6 +115,11 @@ export function QuickAdd({ onCreate, placeholder = "Add a task… try “Call Sa
           {parsed.labels.map((l) => (
             <Badge key={l} color="var(--text-secondary)">
               <TagIcon size={11} /> @{l}
+            </Badge>
+          ))}
+          {(parsed.reminderOffsetsMinutes ?? []).map((m) => (
+            <Badge key={m} color="var(--text-secondary)">
+              <BellIcon size={11} /> remind {m === 0 ? "at due" : m < 60 ? `${m}m` : m < 1440 ? `${m / 60}h` : `${m / 1440}d`}
             </Badge>
           ))}
         </div>
