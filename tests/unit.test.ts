@@ -9,10 +9,20 @@ import {
   createTaskSchema,
   loginSchema,
   registerSchema,
+  reminderOffsetsSchema,
+  snoozeNotificationSchema,
   updateMeSchema,
   updateProjectSchema,
   updateTaskSchema,
 } from "../src/lib/domain/schemas";
+import {
+  dueReminders,
+  formatReminderOffset,
+  nextReminderAt,
+  normalizeReminderOffsets,
+  notificationKey,
+  snoozeUntil,
+} from "../src/lib/domain/reminders";
 
 const NOW = new Date("2026-12-14T10:00:00"); // Monday
 
@@ -57,6 +67,17 @@ describe("nlparse", () => {
     assert.ok(r.dueAt);
     assert.equal(new Date(r.dueAt!).getHours(), 17);
     assert.equal(new Date(r.dueAt!).getMinutes(), 30);
+  });
+
+  it("parses reminder offsets (issue #1)", () => {
+    const r = parseQuickAdd("Call Sam tomorrow at 9am remind 30m", NOW);
+    assert.deepEqual(r.reminderOffsetsMinutes, [30]);
+    assert.equal(r.title, "Call Sam");
+    assert.equal(new Date(r.dueAt!).getHours(), 9);
+    const multi = parseQuickAdd("Pay rent tomorrow remind 1h remind 1d", NOW);
+    assert.deepEqual(multi.reminderOffsetsMinutes, [1440, 60]);
+    const none = parseQuickAdd("Buy milk", NOW);
+    assert.deepEqual(none.reminderOffsetsMinutes, []);
   });
 });
 
@@ -158,5 +179,83 @@ describe("zod schemas", () => {
     assert.equal(r.priority, 4);
     assert.equal(createTaskSchema.safeParse({ title: "Task", priority: 9 }).success, false);
     assert.equal(createTaskSchema.safeParse({ title: "  " }).success, false);
+  });
+
+  it("reminder offsets: 0-3 unique values in range (issue #1)", () => {
+    assert.ok(reminderOffsetsSchema.safeParse([0, 30, 1440]).success);
+    assert.ok(reminderOffsetsSchema.safeParse([]).success);
+    assert.equal(reminderOffsetsSchema.safeParse([-1]).success, false);
+    assert.equal(reminderOffsetsSchema.safeParse([0, 15, 30, 60]).success, false);
+    assert.equal(reminderOffsetsSchema.safeParse([30, 30]).success, false);
+    assert.equal(reminderOffsetsSchema.safeParse([10081]).success, false);
+    assert.equal(reminderOffsetsSchema.safeParse([1.5]).success, false);
+    assert.ok(createTaskSchema.safeParse({ title: "T", reminderOffsetsMinutes: [30] }).success);
+    assert.equal(createTaskSchema.safeParse({ title: "T", reminderOffsetsMinutes: [-5] }).success, false);
+    assert.ok(updateTaskSchema.safeParse({ reminderOffsetsMinutes: [] }).success);
+    assert.ok(snoozeNotificationSchema.safeParse({ window: "1h" }).success);
+    assert.equal(snoozeNotificationSchema.safeParse({ window: "next-week" }).success, false);
+  });
+});
+
+describe("reminders domain (issue #1)", () => {
+  const DUE = new Date("2026-12-14T12:00:00");
+  const task = (over: Partial<{ dueAt: Date | null; reminderOffsetsMinutes: number[]; completedAt: Date | null }> = {}) => ({
+    dueAt: DUE,
+    reminderOffsetsMinutes: [1440, 30, 0],
+    completedAt: null,
+    ...over,
+  });
+
+  it("computes due reminders only after remind time passes", () => {
+    const before = dueReminders(task(), new Date("2026-12-13T13:00:00")); // 23h before due, past the 1d remind time
+    assert.deepEqual(before.map((d) => d.offsetMinutes), [1440]);
+    const near = dueReminders(task(), new Date("2026-12-14T11:45:00")); // 15m before due
+    assert.deepEqual(near.map((d) => d.offsetMinutes), [1440, 30]);
+    const atDue = dueReminders(task(), DUE);
+    assert.deepEqual(atDue.map((d) => d.offsetMinutes), [1440, 30, 0]);
+    assert.equal(atDue[1].remindAt.getTime(), DUE.getTime() - 30 * 60000);
+  });
+
+  it("completed or undated tasks never remind", () => {
+    const now = new Date("2026-12-20T00:00:00");
+    assert.deepEqual(dueReminders(task({ completedAt: new Date() }), now), []);
+    assert.deepEqual(dueReminders(task({ dueAt: null }), now), []);
+    assert.deepEqual(dueReminders(task({ reminderOffsetsMinutes: [] }), now), []);
+  });
+
+  it("normalizes stored offsets defensively", () => {
+    assert.deepEqual(normalizeReminderOffsets([30, 30, -5, 999999, 60.4]), [60, 30]);
+    assert.deepEqual(normalizeReminderOffsets(null), []);
+    assert.deepEqual(normalizeReminderOffsets([0, 15, 30, 60]), [60, 30, 15]);
+  });
+
+  it("nextReminderAt finds the next future remind time", () => {
+    assert.equal(nextReminderAt(task(), new Date("2026-12-13T11:00:00"))?.getTime(), new Date("2026-12-13T12:00:00").getTime());
+    assert.equal(nextReminderAt(task(), new Date("2026-12-13T13:00:00"))?.getTime(), new Date("2026-12-14T11:30:00").getTime());
+    assert.equal(nextReminderAt(task(), new Date("2026-12-15T00:00:00")), null);
+    assert.equal(nextReminderAt(task({ completedAt: new Date() }), new Date("2026-12-13T00:00:00")), null);
+  });
+
+  it("dedupe key is stable per due instant and changes on reschedule", () => {
+    const a = notificationKey("task1", 30, DUE);
+    assert.equal(a, notificationKey("task1", 30, new Date(DUE)));
+    assert.notEqual(a, notificationKey("task1", 30, new Date(DUE.getTime() + 86400000)));
+    assert.notEqual(a, notificationKey("task1", 60, DUE));
+  });
+
+  it("snooze windows: +1h and tomorrow 9am", () => {
+    const now = new Date("2026-12-14T15:30:00");
+    assert.equal(snoozeUntil("1h", now).getTime(), now.getTime() + 3600000);
+    const t = snoozeUntil("tomorrow9am", now);
+    assert.equal(t.getDate(), 15);
+    assert.equal(t.getHours(), 9);
+    assert.equal(t.getMinutes(), 0);
+  });
+
+  it("formats offsets for display", () => {
+    assert.equal(formatReminderOffset(0), "at due time");
+    assert.equal(formatReminderOffset(30), "30m before");
+    assert.equal(formatReminderOffset(60), "1h before");
+    assert.equal(formatReminderOffset(1440), "1d before");
   });
 });

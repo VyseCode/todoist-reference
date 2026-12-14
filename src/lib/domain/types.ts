@@ -46,6 +46,8 @@ export interface TaskDTO {
   parentId: string | null;
   priority: number;
   dueAt: string | null;
+  /** Simulated reminder offsets in minutes before dueAt (issue #1). */
+  reminderOffsetsMinutes: number[];
   recurrence: Recurrence | null;
   labelIds: string[];
   labels: LabelDTO[];
@@ -74,4 +76,20 @@ export interface BootstrapData {
   sections: SectionDTO[];
   labels: LabelDTO[];
   members: { id: string; name: string; email: string; color: string }[];
+  /** Unread simulated reminder count (issue #1); materialized on bootstrap. */
+  unreadNotifications: number;
+}
+
+/** Simulated in-app reminder notification (issue #1). */
+export interface NotificationDTO {
+  id: string;
+  taskId: string;
+  title: string;
+  offsetMinutes: number;
+  dueAt: string;
+  remindAt: string;
+  status: "unread" | "read" | "dismissed" | "snoozed";
+  snoozedUntil: string | null;
+  readAt: string | null;
+  createdAt: string;
 }

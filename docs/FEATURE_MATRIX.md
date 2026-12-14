@@ -67,4 +67,6 @@ Fictional brand **Donezo**, inspired by Todoist. Every row is a contract: `Featu
 | 49 | Recurrence advancement | System | Complete recurring → next occurrence created, old completed | task-service | task list | monthly clamps day 31→28 | 0 |
 | 50 | Karma levels | System | 0/100/300/600/1000/1500 thresholds → Novice…Zen | lib/domain/karma | karma card | boundary tested | 1 |
 
-Deferred with reason: real email invites (simulated member add by email instead), push notifications (activity feed + polling seam only), file attachments (out of scope; comments are text-only).
+| 51 | Task reminders (simulated) | User | Set up to 3 offsets (detail panel presets or quick-add `remind 30m`) → due reminders materialize in-app on open → bell panel lists them, dismiss/snooze (+1h / tomorrow 9am), read-on-open | Task.reminderOffsetsMinutes + Notification model; GET /api/notifications, POST /api/notifications/:id/dismiss|snooze | bell panel + sidebar badge | complete/reschedule cancels pending; exactly one per offset (dedupe key); invalid offsets 400 | 1 |
+
+Deferred with reason: real email invites (simulated member add by email instead), push notifications (simulated in-app reminders only — no push/email delivery), file attachments (out of scope; comments are text-only).

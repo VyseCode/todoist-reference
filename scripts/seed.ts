@@ -111,6 +111,7 @@ async function main() {
     priority?: number;
     dueAt?: Date | null;
     recurrence?: { freq: string; interval: number; weekday?: number } | null;
+    reminderOffsetsMinutes?: number[];
     labels?: string[];
     assigneeId?: mongoose.Types.ObjectId | null;
     completedDaysAgo?: number;
@@ -123,7 +124,7 @@ async function main() {
     { key: "t-overdue-2", title: "Book dentist appointment", projectId: personalId, priority: 2, dueAt: daysFromNow(-1, 10), labels: ["health"] },
     { key: "t-overdue-3", title: "Renew gym membership", projectId: personalId, priority: 3, dueAt: daysFromNow(-3), labels: ["health", "finance"] },
     // Today (6)
-    { key: "t-today-1", title: "Review launch announcement draft", projectId: workId, sectionId: secProgress, priority: 1, dueAt: daysFromNow(0, 11), labels: ["work"], assigneeId: samId },
+    { key: "t-today-1", title: "Review launch announcement draft", projectId: workId, sectionId: secProgress, priority: 1, dueAt: daysFromNow(0, 11), reminderOffsetsMinutes: [30, 0], labels: ["work"], assigneeId: samId },
     { key: "t-today-2", title: "Call landlord about leaking tap", projectId: homeId, sectionId: secChores, priority: 2, dueAt: daysFromNow(0, 15), labels: ["home"] },
     { key: "t-today-3", title: "Water the plants", projectId: homeId, sectionId: secChores, priority: 4, dueAt: daysFromNow(0, 8), recurrence: { freq: "weekly", interval: 1, weekday: 6 }, labels: ["home"] },
     { key: "t-today-4", title: "Prepare slides for design review", projectId: workId, sectionId: secProgress, priority: 2, dueAt: daysFromNow(0, 16, 30), labels: ["work"] },
@@ -132,7 +133,7 @@ async function main() {
     // Upcoming (10)
     { key: "t-up-1", title: "Team retro — bring metrics", projectId: workId, sectionId: secReview, priority: 2, dueAt: daysFromNow(1, 14), labels: ["work"] },
     { key: "t-up-2", title: "Morning run 5k", projectId: personalId, priority: 3, dueAt: daysFromNow(1, 7), recurrence: { freq: "daily", interval: 1 }, labels: ["health"] },
-    { key: "t-up-3", title: "Pay electricity bill", projectId: personalId, priority: 1, dueAt: daysFromNow(2, 12), labels: ["finance", "home"] },
+    { key: "t-up-3", title: "Pay electricity bill", projectId: personalId, priority: 1, dueAt: daysFromNow(2, 12), reminderOffsetsMinutes: [1440, 60], labels: ["finance", "home"] },
     { key: "t-up-4", title: "Finish onboarding doc for new hire", projectId: workId, sectionId: secTodo, priority: 2, dueAt: daysFromNow(3, 17), labels: ["work"], assigneeId: priyaId },
     { key: "t-up-5", title: "Weekly meal prep", projectId: homeId, sectionId: secChores, priority: 3, dueAt: daysFromNow(4, 10), recurrence: { freq: "weekly", interval: 1 }, labels: ["home", "health"] },
     { key: "t-up-6", title: "Read chapter 4 of 'Deep Work'", projectId: personalId, priority: 4, dueAt: daysFromNow(5, 20), labels: ["learning"] },
@@ -182,6 +183,7 @@ async function main() {
       parentId,
       priority: t.priority ?? 4,
       dueAt: t.dueAt ?? (completedAt ? new Date(completedAt.getTime() - 86400000) : null),
+      reminderOffsetsMinutes: t.reminderOffsetsMinutes ?? [],
       recurrence: t.recurrence ?? null,
       labelIds: L(...(t.labels ?? [])),
       assigneeId: t.assigneeId ?? null,

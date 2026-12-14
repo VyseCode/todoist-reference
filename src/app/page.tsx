@@ -14,6 +14,7 @@ import { SettingsDialog } from "@/components/settings-dialog";
 import { ProjectDialog } from "@/components/project-dialog";
 import { LabelDialog } from "@/components/label-dialog";
 import { ShortcutsHelp } from "@/components/shortcuts-help";
+import { NotificationsPanel } from "@/components/notifications-panel";
 import { Toasts, type ToastItem } from "@/components/ui/overlays";
 import { Skeleton } from "@/components/ui/primitives";
 import { MenuIcon } from "@/components/icons";
@@ -30,6 +31,7 @@ export default function HomePage() {
   const [projectDialog, setProjectDialog] = useState<{ open: boolean; projectId?: string }>({ open: false });
   const [labelDialog, setLabelDialog] = useState<{ open: boolean; labelId?: string }>({ open: false });
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
   const toastId = useRef(0);
@@ -151,6 +153,7 @@ export default function HomePage() {
           onNewLabel={() => setLabelDialog({ open: true })}
           onEditLabel={(id) => setLabelDialog({ open: true, labelId: id })}
           onShowShortcuts={() => setShortcutsOpen(true)}
+          onOpenNotifications={() => setNotificationsOpen(true)}
           onUserUpdated={updateUser}
           toast={toast}
           onError={handleError}
@@ -229,6 +232,17 @@ export default function HomePage() {
         onError={handleError}
       />
       <ShortcutsHelp open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
+      <NotificationsPanel
+        open={notificationsOpen}
+        onClose={() => setNotificationsOpen(false)}
+        onOpenTask={(taskId) => {
+          setNotificationsOpen(false);
+          setSelectedTaskId(taskId);
+        }}
+        onChanged={refresh}
+        toast={toast}
+        onError={handleError}
+      />
       <Toasts toasts={toasts} />
     </div>
   );

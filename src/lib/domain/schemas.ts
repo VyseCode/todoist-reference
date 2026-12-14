@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { MAX_REMINDER_OFFSET_MINUTES, MAX_REMINDERS_PER_TASK } from "./reminders";
 
 export const objectId = z.string().regex(/^[a-f\d]{24}$/i, "Invalid id");
 
@@ -80,6 +81,12 @@ export const updateLabelSchema = z
   .strict()
   .refine((v) => Object.keys(v).length > 0, { message: "No fields to update" });
 
+/** Simulated reminder offsets (issue #1): 0–3 unique values, 0..7 days before due. */
+export const reminderOffsetsSchema = z
+  .array(z.number().int().min(0).max(MAX_REMINDER_OFFSET_MINUTES))
+  .max(MAX_REMINDERS_PER_TASK)
+  .refine((v) => new Set(v).size === v.length, { message: "Reminder offsets must be unique" });
+
 export const createTaskSchema = z
   .object({
     title: z.string().trim().min(1).max(500),
@@ -89,6 +96,7 @@ export const createTaskSchema = z
     parentId: objectId.nullable().optional(),
     priority: z.number().int().min(1).max(4).default(4),
     dueAt: z.string().datetime().nullable().optional(),
+    reminderOffsetsMinutes: reminderOffsetsSchema.optional(),
     recurrence: recurrenceSchema.nullable().optional(),
     labelIds: z.array(objectId).max(20).default([]),
     labelNames: z.array(z.string().trim().toLowerCase().min(1).max(40)).max(20).optional(),
@@ -104,12 +112,17 @@ export const updateTaskSchema = z
     sectionId: objectId.nullable().optional(),
     priority: z.number().int().min(1).max(4).optional(),
     dueAt: z.string().datetime().nullable().optional(),
+    reminderOffsetsMinutes: reminderOffsetsSchema.optional(),
     recurrence: recurrenceSchema.nullable().optional(),
     labelIds: z.array(objectId).max(20).optional(),
     assigneeId: objectId.nullable().optional(),
   })
   .strict()
   .refine((v) => Object.keys(v).length > 0, { message: "No fields to update" });
+
+export const snoozeNotificationSchema = z
+  .object({ window: z.enum(["1h", "tomorrow9am"]) })
+  .strict();
 
 export const createCommentSchema = z
   .object({ body: z.string().trim().min(1).max(2000) })

@@ -9,7 +9,7 @@ import { cn } from "./ui/cn";
 import { Avatar, IconButton } from "./ui/primitives";
 import { Menu, MenuItem } from "./ui/overlays";
 import {
-  ActivityIcon, ChartIcon, ChevronDownIcon, CompletedIcon, FlagIcon, FlameIcon,
+  ActivityIcon, BellIcon, ChartIcon, ChevronDownIcon, CompletedIcon, FlagIcon, FlameIcon,
   HashIcon, InboxIcon, KeyboardIcon, LogoMark, LogoutIcon, PlusIcon, SearchIcon,
   SettingsIcon, TagIcon, TodayIcon, UpcomingIcon,
 } from "./icons";
@@ -24,6 +24,7 @@ interface Props {
   onNewLabel: () => void;
   onEditLabel: (id: string) => void;
   onShowShortcuts: () => void;
+  onOpenNotifications: () => void;
   onUserUpdated: (u: PublicUser) => void;
   toast: (msg: string, kind?: "success" | "error" | "info") => void;
   onError: (err: unknown, fallback?: string) => void;
@@ -93,7 +94,19 @@ export function Sidebar(props: Props) {
     <aside className="flex h-full w-[280px] flex-col bg-bg-rail" aria-label="Sidebar">
       <div className="flex items-center gap-2 px-4 pt-4 pb-2">
         <LogoMark size={26} />
-        <span className="text-[17px] font-bold tracking-tight text-text-primary">Donezo</span>
+        <span className="flex-1 text-[17px] font-bold tracking-tight text-text-primary">Donezo</span>
+        <button
+          onClick={props.onOpenNotifications}
+          aria-label={boot.unreadNotifications > 0 ? `Notifications, ${boot.unreadNotifications} unread` : "Notifications"}
+          className="relative inline-flex h-8 w-8 items-center justify-center rounded-md text-text-secondary transition-colors hover:bg-bg-hover hover:text-text-primary"
+        >
+          <BellIcon size={18} />
+          {boot.unreadNotifications > 0 ? (
+            <span className="absolute top-0.5 right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-accent px-1 text-[10px] font-bold text-white">
+              {boot.unreadNotifications > 9 ? "9+" : boot.unreadNotifications}
+            </span>
+          ) : null}
+        </button>
       </div>
 
       <div className="px-3 pb-2">

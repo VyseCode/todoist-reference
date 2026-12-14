@@ -5,10 +5,11 @@ import { api } from "@/lib/api-client";
 import type { BootstrapData, CommentDTO, TaskDTO } from "@/lib/domain/types";
 import type { Recurrence } from "@/lib/domain/recurrence";
 import { describeRecurrence } from "@/lib/domain/recurrence";
+import { formatReminderOffset, REMINDER_PRESETS } from "@/lib/domain/reminders";
 import { cn } from "./ui/cn";
 import { Avatar, Button, IconButton, Skeleton } from "./ui/primitives";
 import {
-  CalendarIcon, CheckIcon, CloseIcon, CommentIcon, FlagIcon, PlayIcon, PlusIcon,
+  BellIcon, CalendarIcon, CheckIcon, CloseIcon, CommentIcon, FlagIcon, PlayIcon, PlusIcon,
   RepeatIcon, TagIcon, TrashIcon,
 } from "./icons";
 import { priorityColor } from "./task-row";
@@ -112,6 +113,15 @@ export function TaskDetailPanel({ boot, taskId, onClose, onChanged, toast, onErr
     const has = task.labelIds.includes(labelId);
     const next = has ? task.labelIds.filter((x) => x !== labelId) : [...task.labelIds, labelId];
     void patch({ labelIds: next });
+  };
+
+  const toggleReminder = (minutes: number) => {
+    if (!task) return;
+    const current = task.reminderOffsetsMinutes ?? [];
+    const next = current.includes(minutes)
+      ? current.filter((x) => x !== minutes)
+      : [...current, minutes].sort((a, b) => b - a).slice(0, 3);
+    void patch({ reminderOffsetsMinutes: next }, next.length ? "Reminder updated" : "Reminders cleared");
   };
 
   const addSubtask = async () => {
@@ -285,6 +295,37 @@ export function TaskDetailPanel({ boot, taskId, onClose, onChanged, toast, onErr
                 ))}
               </select>
               {task.recurrence ? <p className="mt-1 text-xs text-text-muted">Completing this task schedules the next occurrence automatically.</p> : null}
+            </div>
+
+            <div>
+              <span className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-text-muted">
+                <BellIcon size={13} /> Reminders <span className="font-normal">(simulated in-app, up to 3)</span>
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {REMINDER_PRESETS.map((preset) => {
+                  const active = (task.reminderOffsetsMinutes ?? []).includes(preset.minutes);
+                  return (
+                    <button
+                      key={preset.minutes}
+                      onClick={() => toggleReminder(preset.minutes)}
+                      aria-pressed={active}
+                      className={cn(
+                        "inline-flex h-7 items-center gap-1 rounded-full border px-2.5 text-xs font-medium transition-colors",
+                        active ? "border-transparent bg-accent text-white" : "border-border-subtle bg-bg-input hover:bg-bg-hover",
+                      )}
+                    >
+                      {active ? <CheckIcon size={12} /> : null} {preset.label}
+                    </button>
+                  );
+                })}
+              </div>
+              {(task.reminderOffsetsMinutes ?? []).length ? (
+                <p className="mt-1 text-xs text-text-muted">
+                  Reminds you {task.reminderOffsetsMinutes.map(formatReminderOffset).join(", ")} — shown in the bell panel when due.
+                </p>
+              ) : (
+                <p className="mt-1 text-xs text-text-muted">No reminders. Pick one above, or type “remind 30m” in quick-add.</p>
+              )}
             </div>
 
             <div>

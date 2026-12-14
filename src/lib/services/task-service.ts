@@ -15,6 +15,8 @@ import { advanceDate, type Recurrence } from "../domain/recurrence";
 import { dayKey, pointsForCompletion } from "../domain/karma";
 import { getVisibleProject } from "./project-service";
 import { resolveLabelNames } from "./label-service";
+import { cancelPendingReminders, materializeDueReminders } from "./notification-service";
+import { normalizeReminderOffsets } from "../domain/reminders";
 import type { CommentDTO, LabelDTO, TaskDTO } from "../domain/types";
 
 type TaskLean = {
@@ -27,6 +29,7 @@ type TaskLean = {
   parentId: Types.ObjectId | null;
   priority: number;
   dueAt: Date | null;
+  reminderOffsetsMinutes: number[];
   recurrence: Recurrence | null;
   labelIds: Types.ObjectId[];
   assigneeId: Types.ObjectId | null;
@@ -35,7 +38,7 @@ type TaskLean = {
   createdAt: Date;
 };
 
-const TASK_FIELDS = "title description ownerId projectId sectionId parentId priority dueAt recurrence labelIds assigneeId completedAt order createdAt";
+const TASK_FIELDS = "title description ownerId projectId sectionId parentId priority dueAt reminderOffsetsMinutes recurrence labelIds assigneeId completedAt order createdAt";
 
 function startOfDay(d: Date): Date {
   const x = new Date(d);
@@ -86,6 +89,7 @@ async function hydrate(tasks: TaskLean[]): Promise<TaskDTO[]> {
     parentId: t.parentId ? String(t.parentId) : null,
     priority: t.priority,
     dueAt: t.dueAt ? new Date(t.dueAt).toISOString() : null,
+    reminderOffsetsMinutes: normalizeReminderOffsets(t.reminderOffsetsMinutes),
     recurrence: t.recurrence ?? null,
     labelIds: t.labelIds.map(String),
     labels: t.labelIds.map((id) => labelMap.get(String(id))).filter((x): x is LabelDTO => Boolean(x)),
@@ -121,6 +125,7 @@ export interface CreateTaskInput {
   parentId?: string | null;
   priority?: number;
   dueAt?: string | null;
+  reminderOffsetsMinutes?: number[];
   recurrence?: Recurrence | null;
   labelIds?: string[];
   labelNames?: string[];
@@ -166,6 +171,7 @@ export async function createTask(userId: string, input: CreateTaskInput): Promis
     parentId: input.parentId ?? null,
     priority: input.priority ?? 4,
     dueAt: input.dueAt ? new Date(input.dueAt) : null,
+    reminderOffsetsMinutes: normalizeReminderOffsets(input.reminderOffsetsMinutes),
     recurrence: input.recurrence ?? null,
     labelIds,
     assigneeId: input.assigneeId ?? null,
@@ -183,6 +189,7 @@ export interface UpdateTaskInput {
   sectionId?: string | null;
   priority?: number;
   dueAt?: string | null;
+  reminderOffsetsMinutes?: number[];
   recurrence?: Recurrence | null;
   labelIds?: string[];
   assigneeId?: string | null;
@@ -196,6 +203,7 @@ export async function updateTask(userId: string, taskId: string, patch: UpdateTa
   if (patch.description !== undefined) $set.description = patch.description;
   if (patch.priority !== undefined) $set.priority = patch.priority;
   if (patch.dueAt !== undefined) $set.dueAt = patch.dueAt ? new Date(patch.dueAt) : null;
+  if (patch.reminderOffsetsMinutes !== undefined) $set.reminderOffsetsMinutes = normalizeReminderOffsets(patch.reminderOffsetsMinutes);
   if (patch.recurrence !== undefined) $set.recurrence = patch.recurrence;
   if (patch.projectId !== undefined) {
     if (patch.projectId) await getVisibleProject(patch.projectId, userId);
@@ -232,6 +240,8 @@ export async function deleteTask(userId: string, taskId: string): Promise<void> 
   const children = await Task.find({ parentId: taskId }).select("_id").lean<{ _id: Types.ObjectId }[]>();
   const ids = [taskId, ...children.map((c) => String(c._id))];
   await Comment.deleteMany({ taskId: { $in: ids } });
+  const { Notification } = await import("@/models/Notification");
+  await Notification.deleteMany({ taskId: { $in: ids } });
   await Task.deleteMany({ _id: { $in: ids } });
   publish({ type: "task.deleted", entity: "task", entityId: taskId, actorId: userId, occurredAt: new Date().toISOString() });
 }
@@ -248,6 +258,8 @@ export async function completeTask(userId: string, taskId: string): Promise<Comp
   await connectDB();
   const now = new Date();
   const updated = await Task.findByIdAndUpdate(taskId, { $set: { completedAt: now } }, { new: true }).select(TASK_FIELDS).lean<TaskLean>();
+  // Completing suppresses any pending reminders for this occurrence (issue #1).
+  await cancelPendingReminders(userId, taskId);
 
   const isSubtask = Boolean(task.parentId);
   const points = pointsForCompletion(task.priority, isSubtask);
@@ -265,6 +277,7 @@ export async function completeTask(userId: string, taskId: string): Promise<Comp
       sectionId: task.sectionId,
       priority: task.priority,
       dueAt: nextDue,
+      reminderOffsetsMinutes: normalizeReminderOffsets(task.reminderOffsetsMinutes),
       recurrence: task.recurrence,
       labelIds: task.labelIds,
       assigneeId: task.assigneeId,
@@ -294,6 +307,9 @@ export async function rescheduleTask(userId: string, taskId: string, dueAtIso: s
   if (task.completedAt) throw conflict("Cannot reschedule a completed task");
   await connectDB();
   const updated = await Task.findByIdAndUpdate(taskId, { $set: { dueAt: new Date(dueAtIso) } }, { new: true }).select(TASK_FIELDS).lean<TaskLean>();
+  // Rescheduling moves the due instant: pending reminders for the old
+  // instant are cancelled; new ones materialize from the new dueAt (issue #1).
+  await cancelPendingReminders(userId, taskId);
   publish({ type: "task.rescheduled", entity: "task", entityId: taskId, actorId: userId, occurredAt: new Date().toISOString() });
   const [dto] = await hydrate([updated!]);
   return dto;
@@ -312,6 +328,8 @@ export interface ListTasksParams {
 
 export async function listTasks(userId: string, params: ListTasksParams) {
   await connectDB();
+  // Materialize due reminders on list requests too (issue #1, no worker).
+  await materializeDueReminders(userId);
   const now = new Date();
   const filter: Record<string, unknown> = { ownerId: userId };
   const limit = clampLimit(params.limit ? String(params.limit) : null);
